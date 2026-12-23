@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GéoExploration RDC v0.2 — Terrain, télédétection et ciblage assisté</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--vert:#173d31;--vert2:#24584a;--or:#9a8548;--fond:#e9e6dd;--carte:#f7f5ee;--texte:#26332d;--doux:#68766d;--ligne:#d8d2c2;--rouille:#9c5a3c}
+*{box-sizing:border-box}body{margin:0;font-family:Calibri,"Segoe UI",Arial,sans-serif;background:var(--fond);color:var(--texte)}
+header{background:linear-gradient(135deg,#122f26,#24584a);color:#f2efe4;padding:24px 18px 18px;border-bottom:3px solid var(--or)}
+header h1{margin:0;font-size:30px;letter-spacing:.2px}header p{margin:6px 0 0;color:#cfd8cf;max-width:980px;line-height:1.45}
+.badge{display:inline-block;border:1px solid #8fa397;color:#e8e2cf;border-radius:999px;padding:3px 10px;font-size:12px;margin:10px 6px 0 0}
+nav{position:sticky;top:0;z-index:1000;background:#f1eee3;border-bottom:1px solid var(--ligne);padding:8px;display:flex;gap:6px;overflow:auto}
+nav button{white-space:nowrap;background:transparent;color:var(--vert);border:1px solid var(--ligne)}
+nav button.actif{background:var(--vert);color:#fff}
+main{max-width:1180px;margin:auto;padding:16px}
+section{display:none}.visible{display:block}
+.carte{background:var(--carte);border:1px solid var(--ligne);border-radius:16px;padding:18px;margin-bottom:16px;box-shadow:0 3px 14px rgba(35,45,38,.07)}
+h2{margin:0 0 8px;color:var(--vert);font-size:22px}h3{color:var(--vert);margin:18px 0 8px}
+.note{color:var(--doux);font-size:13.5px;line-height:1.55}
+.grille{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}.grille3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+@media(max-width:760px){.grille,.grille3{grid-template-columns:1fr}header h1{font-size:24px}}
+label{display:block;font-size:13px;font-weight:bold;color:var(--doux);margin:10px 0 4px}
+input,select,textarea{width:100%;padding:11px;border:1px solid #c8c2ae;border-radius:10px;font-size:15px;background:#fffdf7;color:var(--texte)}
+textarea{min-height:76px}button{border:0;border-radius:10px;padding:11px 15px;font-weight:bold;cursor:pointer;background:var(--vert);color:#fff;margin:7px 6px 0 0;font-size:14px}
+button.or{background:var(--or);color:#fff}button.clair{background:#e2ded0;color:var(--vert)}button.rouge{background:#ead8d0;color:#7c3a26}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}@media(max-width:760px){.stats{grid-template-columns:repeat(2,1fr)}}
+.stat{background:#ece8da;border:1px solid var(--ligne);border-radius:14px;padding:14px;text-align:center}.stat b{display:block;font-size:27px;color:var(--vert)}.stat span{font-size:12px;color:var(--doux)}
+#carte{height:520px;border-radius:14px;border:1px solid var(--ligne);z-index:1}
+table{width:100%;border-collapse:collapse;font-size:14px}th{background:var(--vert);color:#fff;text-align:left;padding:9px}td{padding:8px;border-bottom:1px solid var(--ligne)}
+.jauge{height:12px;background:#ddd7c6;border-radius:999px;overflow:hidden}.jauge i{display:block;height:100%;background:linear-gradient(90deg,var(--vert2),var(--or))}
+.obs{border:1px solid var(--ligne);border-radius:12px;padding:12px;margin-top:10px;background:#fffdf7}.obs small{display:block;color:var(--doux);margin-top:3px}.obs img{max-width:100%;border-radius:10px;margin-top:8px}
+canvas.analyse{max-width:100%;border:1px solid var(--ligne);border-radius:12px;background:#ddd}
+pre{background:#1d2b25;color:#e6e0ca;padding:14px;border-radius:12px;overflow:auto;font-size:12px;line-height:1.5;max-height:380px}
+.alerte{background:#f0e7d2;border-left:4px solid var(--or);padding:12px 14px;border-radius:8px;line-height:1.5;font-size:14px}
+.ok{color:var(--vert2);font-weight:bold}.score{font-size:42px;color:var(--vert);font-weight:bold}
+footer{text-align:center;color:var(--doux);font-size:12px;padding:22px;line-height:1.6}
+@media print{nav,button{display:none}section{display:block}#carte{height:360px}}
+</style></head><body>
+<header>
+<h1>GéoExploration RDC <span style="color:#cbbd87">v0.2</span></h1>
+<p>Collecte terrain, cartographie satellite, indices de télédétection, extraction assistée de linéaments, interprétation et ciblage minier — en français, pour le géologue d'exploration.</p>
+<span class="badge">Mode local sans compte</span><span class="badge">Base de données Supabase prête</span><span class="badge">Hébergement Netlify / Vercel</span><span class="badge">Exports QGIS</span>
+</header>
+<nav>
+<button class="actif" onclick="onglet('bord',this)">Tableau de bord</button>
+<button onclick="onglet('terrain',this)">1 · GéoTerrain</button>
+<button onclick="onglet('cible',this)">2 · GéoCible satellite</button>
+<button onclick="onglet('ia',this)">3 · Interprétation assistée</button>
+<button onclick="onglet('bd',this)">4 · Hébergement &amp; base de données</button>
+<button onclick="onglet('exports',this)">5 · Exports &amp; rapport</button>
+</nav>
+<main>
+
+<section id="bord" class="visible">
+<div class="carte"><h2>Projet d'exploration</h2>
+<div class="grille">
+<div><label>Nom du projet</label><input id="projet" placeholder="Ex. Reconnaissance minière — Sud-Kivu (démonstration)"></div>
+<div><label>Minéral recherché</label><select id="mineral" onchange="changerMineral()"></select></div>
+</div>
+<p id="modeleMineral" class="note"></p>
+<div class="stats">
+<div class="stat"><b id="nObs">0</b><span>observations terrain</span></div>
+<div class="stat"><b id="nLin">0</b><span>linéaments tracés</span></div>
+<div class="stat"><b id="nCibles">0</b><span>cibles classées</span></div>
+<div class="stat"><b id="scoreGlobal">—</b><span>favorabilité indicative /100</span></div>
+</div>
+<button onclick="demoComplete()">Charger la démonstration complète (données fictives)</button>
+<button class="clair" onclick="onglet('cible',document.querySelectorAll('nav button')[2])">Ouvrir la carte satellite</button>
+<p class="alerte"><b>Position scientifique :</b> cette application assiste le géologue. Les indices, linéaments et scores sont des indicateurs à vérifier sur le terrain. Ils ne prouvent pas un gisement et ne constituent ni une estimation de ressources, ni un rapport conforme JORC / NI 43-101.</p>
+</div>
+<div class="carte"><h2>Chaîne de travail</h2>
+<table><tr><th>Étape</th><th>Ce que vous faites</th><th>Résultat</th></tr>
+<tr><td><b>Terrain</b></td><td>Affleurements, GPS, mesures structurales, échantillons, photos</td><td>Base d'observations exportable</td></tr>
+<tr><td><b>Télédétection</b></td><td>Zone d'intérêt, image satellite, indices, linéaments</td><td>Anomalies et structures candidates</td></tr>
+<tr><td><b>Interprétation</b></td><td>Score transparent selon le minéral, classement des cibles</td><td>Priorités de vérification terrain</td></tr>
+<tr><td><b>Base de données</b></td><td>Compte utilisateur, synchronisation Supabase, hébergement web</td><td>Travail d'équipe et sauvegarde</td></tr>
+<tr><td><b>Exports</b></td><td>CSV, GeoJSON, rapport imprimable, script Google Earth Engine</td><td>QGIS, rapport, traitement Sentinel-2</td></tr></table>
+</div></section>
+
+<section id="terrain"><div class="carte"><h2>1 · GéoTerrain — collecte hors ligne</h2>
+<p class="note">Les données sont d'abord sauvegardées sur cet appareil. La synchronisation vers la base de données se fait ensuite, quand la connexion est disponible.</p>
+<button class="or" onclick="prendreGps()">Prendre ma position GPS</button> <span id="gpsInfo" class="note">Position non prise.</span>
+<div class="grille">
+<div><label>Latitude</label><input id="lat" inputmode="decimal" placeholder="-2.510000"></div>
+<div><label>Longitude</label><input id="lon" inputmode="decimal" placeholder="28.860000"></div>
+<div><label>Précision GPS (m)</label><input id="prec" inputmode="decimal"></div>
+<div><label>Altitude (m)</label><input id="alt" inputmode="decimal"></div>
+<div><label>Lithologie</label><select id="litho"><option>Granite</option><option>Gneiss</option><option>Schiste</option><option>Quartzite</option><option>Basalte</option><option>Grès</option><option>Calcaire</option><option>Amphibolite</option><option>Pegmatite</option><option>Alluvions</option><option>Latérite</option><option>Autre</option></select></div>
+<div><label>Altération</label><select id="alter"><option>Non observée</option><option>Faible</option><option>Moyenne</option><option>Forte</option><option>Argilisation</option><option>Séricitisation</option><option>Chloritisation</option><option>Silicification</option><option>Oxydes de fer</option><option>Tourmalinisation</option></select></div>
+<div><label>Minéralisation observée</label><select id="minerObs"><option>Aucune visible</option><option>Pyrite</option><option>Chalcopyrite</option><option>Malachite</option><option>Quartz aurifère suspecté</option><option>Cassitérite suspectée</option><option>Coltan suspecté</option><option>Spodumène suspecté</option><option>Magnétite</option><option>Autre</option></select></div>
+<div><label>Échantillon</label><select id="ech"><option value="">Aucun</option><option>Roche</option><option>Sol</option><option>Sédiment de ruisseau</option><option>Minéral</option><option>Concentré alluvionnaire</option></select></div>
+<div><label>Mesure structurale</label><select id="struct"><option value="">Aucune</option><option>Plan de foliation</option><option>Faille</option><option>Filon</option><option>Diaclase</option><option>Linéation</option><option>Contact lithologique</option></select></div>
+<div><label>Direction / azimut (°) et pendage (°)</label><div class="grille"><input id="direction" placeholder="Direction"><input id="pendage" placeholder="Pendage"></div></div>
+</div>
+<label>Description de terrain</label><textarea id="desc" placeholder="Texture, veines, contacts, minéraux, accès, risques, remarques…"></textarea>
+<label>Photo</label><input id="photo" type="file" accept="image/*" capture="environment">
+<button onclick="ajouterObs()">Enregistrer l'observation</button><p id="message" class="ok"></p>
+</div>
+<div class="carte"><h2>Observations</h2><div id="listeObs"></div></div></section>
+
+<section id="cible">
+<div class="carte"><h2>2 · GéoCible — carte satellite et structures</h2>
+<p class="note">Fond satellite Esri et fond OpenStreetMap (connexion requise pour les tuiles). Cliquez sur la carte selon le mode choisi.</p>
+<button onclick="modeCarte='aoi';msgCarte('Cliquez deux coins opposés de la zone d’intérêt.')">Délimiter la zone d'intérêt</button>
+<button onclick="modeCarte='lineament';ligneEnCours=[];msgCarte('Cliquez les points du linéament, puis Terminer.')">Tracer un linéament</button>
+<button class="clair" onclick="terminerLineament()">Terminer le linéament</button>
+<button onclick="modeCarte='cible';msgCarte('Cliquez l’emplacement de la cible.')">Placer une cible</button>
+<button class="clair" onclick="centrerBukavu()">Recentrer sur Bukavu (démo)</button>
+<p id="msgCarte" class="ok"></p><div id="carte"></div>
+<p class="note">Les linéaments tracés ici sont validés par le géologue. L'extraction automatique ci-dessous propose des contours candidats à partir d'une image importée ; elle ne remplace pas l'interprétation structurale.</p>
+</div>
+
+<div class="carte"><h2>Indices spectraux Sentinel-2</h2>
+<p class="note">Saisissez les réflectances moyennes de votre zone (0 à 1), issues de Google Earth Engine, QGIS ou Copernicus. Les valeurs de démonstration sont fictives.</p>
+<div class="grille3">
+<div><label>B2 — Bleu</label><input id="b2" type="number" step="0.001" value="0.055"></div>
+<div><label>B3 — Vert</label><input id="b3" type="number" step="0.001" value="0.075"></div>
+<div><label>B4 — Rouge</label><input id="b4" type="number" step="0.001" value="0.105"></div>
+<div><label>B8 — Proche infrarouge</label><input id="b8" type="number" step="0.001" value="0.235"></div>
+<div><label>B11 — SWIR 1</label><input id="b11" type="number" step="0.001" value="0.165"></div>
+<div><label>B12 — SWIR 2</label><input id="b12" type="number" step="0.001" value="0.095"></div>
+</div>
+<button onclick="calculerIndices()">Calculer les indices</button>
+<button class="clair" onclick="genererGee()">Générer le script Google Earth Engine</button>
+<div id="resultatIndices"></div>
+</div>
+
+<div class="carte"><h2>Extraction assistée de contours et linéaments candidats</h2>
+<p class="note">Importez une capture satellite ou une carte. L'application détecte les contours (filtre de Sobel), estime leur densité et leurs orientations dominantes. Sur une image RGB, ce sont des indices visuels approximatifs, pas des bandes Sentinel-2 calibrées.</p>
+<label>Image satellite ou carte (PNG/JPG)</label><input id="imageSat" type="file" accept="image/*" onchange="analyserImage(event)">
+<label>Seuil de détection des contours : <span id="seuilVal">70</span></label>
+<input id="seuil" type="range" min="25" max="160" value="70" oninput="document.getElementById('seuilVal').textContent=this.value">
+<div class="grille"><canvas id="canvasImage" class="analyse" width="520" height="360"></canvas>
+<canvas id="canvasRose" class="analyse" width="520" height="360"></canvas></div>
+<div id="resultatImage"></div>
+<button class="clair" onclick="exporterCanvas()">Exporter l'image de contours en PNG</button>
+</div></section>
+
+<section id="ia"><div class="carte"><h2>3 · Interprétation assistée et classement des cibles</h2>
+<p class="note">Moteur d'assistance transparent : modèle d'exploration du minéral choisi + indices spectraux + linéaments + observations terrain. Ce n'est pas un modèle d'apprentissage automatique entraîné sur des gisements ; chaque pondération est visible et modifiable.</p>
+<div class="grille3">
+<div><label>Poids indices d'altération (%)</label><input id="pIndices" type="number" value="35"></div>
+<div><label>Poids structures / linéaments (%)</label><input id="pStruct" type="number" value="30"></div>
+<div><label>Poids preuves terrain (%)</label><input id="pTerrain" type="number" value="35"></div>
+</div>
+<button onclick="interpreter()">Lancer l'interprétation</button>
+<div id="interpretation"></div>
+<h3>Cibles classées</h3><div id="tableCibles"></div>
+</div></section>
+
+<section id="bd">
+<div class="carte"><h2>4 · Hébergement, utilisateurs et base de données</h2>
+<p class="note">Architecture recommandée, gratuite pour démarrer : <b>Netlify ou Vercel</b> pour héberger ce fichier en HTTPS, <b>Supabase</b> pour la base PostgreSQL, les comptes utilisateurs, le stockage des photos et la sécurité par lignes (RLS). Je ne crée aucun compte à votre place : vous créez le projet Supabase, vous collez ici son adresse et sa clé publique « anon », et l'application se connecte. Ne collez jamais votre mot de passe ni la clé secrète « service_role » dans cette page.</p>
+<div class="grille">
+<div><label>Adresse du projet Supabase</label><input id="sbUrl" value="https://knhesbadxxmzryfjsdov.supabase.co"></div>
+<div><label>Clé publique anon / publishable</label><input id="sbKey" value="sb_publishable_Honiyp7aiJUuZp40BWNYqA_oFALrsU4"></div>
+<div><label>Votre courriel utilisateur</label><input id="sbEmail" type="email" placeholder="vous@exemple.cd"></div>
+<div><label>Votre mot de passe</label><input id="sbPass" type="password" placeholder="Saisi ici, envoyé seulement à Supabase"></div>
+</div>
+<button onclick="connecterSupabase()">Connecter la base de données</button>
+<button class="clair" onclick="inscrire()">Créer mon compte</button>
+<button class="clair" onclick="connexion()">Se connecter</button>
+<button class="clair" onclick="deconnexion()">Se déconnecter</button>
+<button class="or" onclick="synchroniser()">Synchroniser mes données vers la base</button>
+<button class="clair" onclick="recuperer()">Récupérer depuis la base</button>
+<p id="etatBd" class="ok">Base Supabase « geoexploration-rdc » préconfigurée : cliquez « Connecter la base de données », créez votre compte utilisateur dans l'application, puis synchronisez.</p>
+</div>
+<div class="carte"><h2>Installation en 4 étapes</h2>
+<table><tr><th>Étape</th><th>Action</th></tr>
+<tr><td><b>1. Base de données</b></td><td>Créer un projet gratuit sur supabase.com, ouvrir SQL Editor, coller le script ci-dessous et l'exécuter. Il crée les tables projets, observations, linéaments, cibles et analyses, avec sécurité par utilisateur.</td></tr>
+<tr><td><b>2. Connexion</b></td><td>Dans Supabase : Project Settings → API. Copier l'URL du projet et la clé publique anon dans les champs ci-dessus, puis créer votre compte.</td></tr>
+<tr><td><b>3. Hébergement</b></td><td>Déposer ce fichier HTML sur Netlify Drop ou Vercel. Vous obtenez une adresse HTTPS, nécessaire pour le GPS du téléphone et l'installation comme application.</td></tr>
+<tr><td><b>4. Équipe</b></td><td>Chaque géologue crée son compte. Par défaut, chacun ne voit que ses propres données ; le partage d'équipe se réglera ensuite par les rôles du projet.</td></tr></table>
+<button onclick="copierSql()">Copier le script SQL de la base de données</button>
+<pre id="sqlBd"></pre>
+</div></section>
+
+<section id="exports"><div class="carte"><h2>5 · Exports et rapport</h2>
+<button onclick="exporterCsv()">Observations CSV (Excel / QGIS)</button>
+<button onclick="exporterGeojson()">Tout en GeoJSON (QGIS)</button>
+<button onclick="exporterSauvegarde()">Sauvegarde complète JSON</button>
+<button class="clair" onclick="genererGee();onglet('cible',document.querySelectorAll('nav button')[2])">Script Google Earth Engine Sentinel-2</button>
+<button class="or" onclick="window.print()">Imprimer / enregistrer le rapport en PDF</button>
+<label>Restaurer une sauvegarde JSON</label><input type="file" accept=".json" onchange="importer(event)">
+<div id="rapport"></div>
+</div></section>
+</main>
+<footer>GéoExploration RDC v0.2 — prototype de démonstration. Données fictives pour les tests. Vérification terrain obligatoire avant toute décision d'exploration.</footer>
+
+<script>
+const $=id=>document.getElementById(id);
+const MINERAUX={
+"Or":{contexte:"Veines de quartz, zones de cisaillement, altération séricitique et oxydes de fer.",fer:1,argile:.8,struct:1,terrain:1,verif:"Cartographier les veines, échantillonner en rainure, sédiments de ruisseau."},
+"Cuivre":{contexte:"Oxydes et carbonates de cuivre, malachite, altération argileuse, contrôles structuraux.",fer:.9,argile:.9,struct:.7,terrain:1,verif:"Rechercher malachite et chalcopyrite, échantillonner les zones oxydées."},
+"Cobalt":{contexte:"Associé au cuivre et aux latérites ; télédétection seulement indirecte.",fer:.8,argile:.7,struct:.5,terrain:1,verif:"Échantillonnage géochimique sol et roche indispensable."},
+"Coltan (Nb-Ta)":{contexte:"Pegmatites et alluvions ; la signature spectrale directe est faible.",fer:.4,argile:.5,struct:.7,terrain:1,verif:"Identifier les pegmatites, concentrés alluvionnaires, minéraux lourds."},
+"Cassitérite (Sn)":{contexte:"Granites et pegmatites stannifères, greisen, alluvions.",fer:.5,argile:.8,struct:.7,terrain:1,verif:"Greisen, tourmaline, concentrés de ruisseau."},
+"Lithium":{contexte:"Pegmatites à spodumène ; indices spectraux indirects.",fer:.3,argile:.6,struct:.6,terrain:1,verif:"Pegmatites zonées, spodumène, géochimie Li-Rb-Cs."},
+"Nickel":{contexte:"Latérites sur roches ultramafiques, oxydes de fer marqués.",fer:1,argile:.6,struct:.4,terrain:.9,verif:"Profils latéritiques, géochimie Ni-Co-Cr."},
+"Fer":{contexte:"Formations ferrifères, magnétite et hématite, réponse spectrale forte.",fer:1,argile:.4,struct:.5,terrain:.9,verif:"Magnétisme de terrain, échantillonnage Fe."},
+"Diamant":{contexte:"Kimberlites et alluvions ; télédétection indirecte, formes circulaires.",fer:.4,argile:.7,struct:.8,terrain:1,verif:"Minéraux indicateurs, concentrés alluvionnaires."},
+"Terres rares":{contexte:"Carbonatites et pegmatites ; signatures spectrales spécialisées.",fer:.6,argile:.8,struct:.6,terrain:1,verif:"Géochimie complète, minéralogie."}};
+let etat=JSON.parse(localStorage.getItem("geoexploration_v02")||localStorage.getItem("geoterrain_v01")||'{"projet":"","mineral":"Or","obs":[],"lineaments":[],"cibles":[],"aoi":null,"indices":null}');
+etat.lineaments=etat.lineaments||[];etat.cibles=etat.cibles||[];
+let carte,modeCarte="",ligneEnCours=[],coinAoi=null,couches=[],sb=null,dernierScore=null;
+function sauver(){etat.projet=$("projet").value;etat.mineral=$("mineral").value;localStorage.setItem("geoexploration_v02",JSON.stringify(etat));afficher()}
+function onglet(id,btn){document.querySelectorAll("section").forEach(s=>s.classList.remove("visible"));$(id).classList.add("visible");
+ document.querySelectorAll("nav button").forEach(b=>b.classList.remove("actif"));if(btn)btn.classList.add("actif");
+ if(id==="cible")setTimeout(initCarte,60)}
+function initMineraux(){$("mineral").innerHTML=Object.keys(MINERAUX).map(m=>`<option>${m}</option>`).join("");
+ $("projet").value=etat.projet||"";$("mineral").value=etat.mineral||"Or";changerMineral()}
+function changerMineral(){const m=MINERAUX[$("mineral").value];
+ $("modeleMineral").innerHTML=`<b>Modèle d'exploration — ${$("mineral").value} :</b> ${m.contexte} <b>Vérification :</b> ${m.verif}`;sauver()}
+function msgCarte(t){$("msgCarte").textContent=t}
+function initCarte(){if(carte){carte.invalidateSize();dessinerCarte();return}
+ if(typeof L==="undefined"){msgCarte("Carte non chargée : connexion internet requise pour les fonds satellite.");return}
+ carte=L.map("carte").setView([-2.51,28.86],11);
+ const sat=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{attribution:"Esri World Imagery"});
+ const osm=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap"});
+ sat.addTo(carte);L.control.layers({"Satellite":sat,"OpenStreetMap":osm}).addTo(carte);
+ carte.on("click",e=>{const p=[+e.latlng.lat.toFixed(6),+e.latlng.lng.toFixed(6)];
+  if(modeCarte==="aoi"){if(!coinAoi){coinAoi=p;msgCarte("Premier coin placé. Cliquez le coin opposé.")}
+   else{etat.aoi=[coinAoi,p];coinAoi=null;modeCarte="";sauver();msgCarte("Zone d'intérêt enregistrée.")}}
+  else if(modeCarte==="lineament"){ligneEnCours.push(p);dessinerCarte();msgCarte(ligneEnCours.length+" point(s) du linéament.")}
+  else if(modeCarte==="cible"){etat.cibles.push({id:"CIB-"+String(etat.cibles.length+1).padStart(2,"0"),lat:p[0],lon:p[1],score:null,note:"Cible placée manuellement"});modeCarte="";sauver();msgCarte("Cible ajoutée. Lancez l'interprétation pour la classer.")}});
+ dessinerCarte()}
+function centrerBukavu(){initCarte();if(carte)carte.setView([-2.51,28.86],11)}
+function dessinerCarte(){if(!carte)return;couches.forEach(c=>carte.removeLayer(c));couches=[];
+ if(etat.aoi)couches.push(L.rectangle(etat.aoi,{color:"#9a8548",weight:2,fillOpacity:.08}).addTo(carte));
+ etat.obs.forEach(o=>{if(o.lat&&o.lon)couches.push(L.circleMarker([o.lat,o.lon],{radius:6,color:"#173d31",fillColor:"#9a8548",fillOpacity:.9}).addTo(carte).bindPopup(`<b>${o.id}</b><br>${o.litho}<br>${o.miner||o.minerObs||""}`))});
+ etat.lineaments.forEach(l=>couches.push(L.polyline(l.points,{color:"#9c5a3c",weight:3}).addTo(carte).bindPopup(l.id)));
+ if(ligneEnCours.length)couches.push(L.polyline(ligneEnCours,{color:"#9c5a3c",dashArray:"5,5"}).addTo(carte));
+ etat.cibles.forEach(c=>couches.push(L.marker([c.lat,c.lon]).addTo(carte).bindPopup(`<b>${c.id}</b><br>Score : ${c.score??"à calculer"}`)))}
+function terminerLineament(){if(ligneEnCours.length<2){msgCarte("Tracez au moins deux points.");return}
+ etat.lineaments.push({id:"LIN-"+String(etat.lineaments.length+1).padStart(2,"0"),points:ligneEnCours,source:"Tracé et validé par le géologue"});
+ ligneEnCours=[];modeCarte="";sauver();msgCarte("Linéament enregistré.")}
+function prendreGps(){if(!navigator.geolocation){$("gpsInfo").textContent="GPS non disponible.";return}
+ $("gpsInfo").textContent="Recherche du signal GPS…";
+ navigator.geolocation.getCurrentPosition(p=>{$("lat").value=p.coords.latitude.toFixed(6);$("lon").value=p.coords.longitude.toFixed(6);
+  $("prec").value=Math.round(p.coords.accuracy);$("alt").value=p.coords.altitude?Math.round(p.coords.altitude):"";
+  $("gpsInfo").textContent="Position prise : ±"+Math.round(p.coords.accuracy)+" m."},
+ ()=>$("gpsInfo").textContent="GPS refusé ou indisponible : saisissez les coordonnées.",{enableHighAccuracy:true,timeout:20000})}
+function photoReduite(f,retour){if(!f)return retour("");const img=new Image(),u=URL.createObjectURL(f);
+ img.onload=()=>{const c=document.createElement("canvas"),r=Math.min(1,900/img.width);c.width=img.width*r;c.height=img.height*r;
+  c.getContext("2d").drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);retour(c.toDataURL("image/jpeg",.72))};
+ img.onerror=()=>retour("");img.src=u}
+function ajouterObs(){const lat=parseFloat($("lat").value),lon=parseFloat($("lon").value);
+ if(isNaN(lat)||isNaN(lon)){$("message").textContent="Prenez le GPS ou saisissez latitude et longitude.";return}
+ const n=etat.obs.length+1;
+ photoReduite($("photo").files[0],photo=>{etat.obs.unshift({id:"OBS-"+String(n).padStart(3,"0"),date:new Date().toISOString(),
+  projet:$("projet").value,mineral:$("mineral").value,lat,lon,prec:$("prec").value,alt:$("alt").value,litho:$("litho").value,
+  alter:$("alter").value,miner:$("minerObs").value,ech:$("ech").value,codeEch:$("ech").value?"ECH-"+String(n).padStart(3,"0"):"",
+  struct:$("struct").value,direction:$("direction").value,pendage:$("pendage").value,desc:$("desc").value,photo});
+  sauver();$("message").textContent="Observation enregistrée sur cet appareil."})}
+function supprimerObs(id){if(confirm("Supprimer "+id+" ?")){etat.obs=etat.obs.filter(o=>o.id!==id);sauver()}}
+function calculerIndices(){const v=id=>parseFloat($(id).value)||0,b2=v("b2"),b3=v("b3"),b4=v("b4"),b8=v("b8"),b11=v("b11"),b12=v("b12");
+ const div=(a,b)=>b?a/b:0;
+ const idx={ndvi:div(b8-b4,b8+b4),ndwi:div(b3-b8,b3+b8),fer:div(b4,b2),argile:div(b11,b12),ferreux:div(b11,b8),swir:div(b11-b12,b11+b12)};
+ etat.indices=idx;sauver();
+ const ligne=(nom,val,lecture)=>`<tr><td><b>${nom}</b></td><td>${val.toFixed(3)}</td><td>${lecture}</td></tr>`;
+ $("resultatIndices").innerHTML=`<h3>Résultats</h3><table><tr><th>Indice</th><th>Valeur</th><th>Lecture prudente</th></tr>
+ ${ligne("NDVI (végétation)",idx.ndvi,idx.ndvi>.45?"Végétation dense : elle peut masquer les altérations.":idx.ndvi>.2?"Végétation modérée.":"Sol ou roche largement exposés.")}
+ ${ligne("NDWI (eau)",idx.ndwi,idx.ndwi>0?"Présence d'eau ou d'humidité probable.":"Pas de signal d'eau dominant.")}
+ ${ligne("Oxydes de fer B4/B2",idx.fer,idx.fer>1.6?"Signal ferrugineux marqué, à vérifier : latérite ou altération minéralisée possible.":idx.fer>1.25?"Signal ferrugineux modéré.":"Signal ferrugineux faible.")}
+ ${ligne("Argiles / hydroxyls B11/B12",idx.argile,idx.argile>1.45?"Signal d'argiles marqué, compatible avec une altération hydrothermale possible.":idx.argile>1.2?"Signal d'argiles modéré.":"Signal d'argiles faible.")}
+ ${ligne("Minéraux ferreux B11/B8",idx.ferreux,idx.ferreux>.8?"Réponse ferreuse notable.":"Réponse ferreuse limitée.")}
+ ${ligne("Contraste SWIR",idx.swir,"Indicateur complémentaire d'altération, à croiser avec la géologie.")}</table>
+ <p class="note">Seuils indicatifs de démonstration : ils doivent être calibrés sur votre zone, la saison et les affleurements connus.</p>`;
+ return idx}
+function analyserImage(ev){const f=ev.target.files[0];if(!f)return;const img=new Image(),u=URL.createObjectURL(f);
+ img.onload=()=>{const c=$("canvasImage"),x=c.getContext("2d");x.drawImage(img,0,0,c.width,c.height);
+  const d=x.getImageData(0,0,c.width,c.height),g=new Float32Array(c.width*c.height);
+  for(let i=0;i<g.length;i++)g[i]=.299*d.data[i*4]+.587*d.data[i*4+1]+.114*d.data[i*4+2];
+  const out=x.createImageData(c.width,c.height),seuil=+$("seuil").value,bins=new Array(9).fill(0);let contours=0;
+  for(let y=1;y<c.height-1;y++)for(let xx=1;xx<c.width-1;xx++){const i=y*c.width+xx;
+   const gx=-g[i-c.width-1]-2*g[i-1]-g[i+c.width-1]+g[i-c.width+1]+2*g[i+1]+g[i+c.width+1];
+   const gy=-g[i-c.width-1]-2*g[i-c.width]-g[i-c.width+1]+g[i+c.width-1]+2*g[i+c.width]+g[i+c.width+1];
+   const m=Math.sqrt(gx*gx+gy*gy),o=i*4;
+   if(m>seuil){contours++;out.data[o]=156;out.data[o+1]=90;out.data[o+2]=60;
+    let ang=Math.atan2(gy,gx)*180/Math.PI+90;if(ang<0)ang+=180;bins[Math.min(8,Math.floor(ang/20))]++}
+   else{out.data[o]=g[i];out.data[o+1]=g[i];out.data[o+2]=g[i]}out.data[o+3]=255}
+  x.putImageData(out,0,0);URL.revokeObjectURL(u);
+  const densite=100*contours/g.length,dom=bins.indexOf(Math.max(...bins))*20;
+  etat.imageAnalyse={densiteContours:+densite.toFixed(2),orientationDominante:dom+"–"+(dom+20)+"°",bins};sauver();
+  dessinerRose(bins);
+  $("resultatImage").innerHTML=`<p><b>Densité de contours candidats :</b> ${densite.toFixed(2)} % des pixels. <b>Orientation dominante :</b> ${dom}–${dom+20}°. Validez ces structures sur la carte satellite et sur le terrain avant de les appeler linéaments.</p>`};
+ img.src=u}
+function dessinerRose(bins){const c=$("canvasRose"),x=c.getContext("2d");x.clearRect(0,0,c.width,c.height);
+ x.fillStyle="#f7f5ee";x.fillRect(0,0,c.width,c.height);x.fillStyle="#173d31";x.font="bold 16px Calibri";
+ x.fillText("Orientations des contours candidats",18,28);
+ const max=Math.max(...bins,1);bins.forEach((v,i)=>{const y=55+i*32;x.fillStyle="#68766d";x.font="13px Calibri";
+  x.fillText((i*20)+"–"+(i*20+20)+"°",18,y+14);x.fillStyle="#24584a";x.fillRect(105,y,360*v/max,18);
+  x.fillStyle="#26332d";x.fillText(v,112+360*v/max,y+14)})}
+function scoreIndices(){const i=etat.indices||calculerIndices(),m=MINERAUX[$("mineral").value];
+ const norm=(v,a,b)=>Math.max(0,Math.min(1,(v-a)/(b-a)));
+ let s=(norm(i.fer,1,2)*m.fer+norm(i.argile,1,1.8)*m.argile+norm(i.ferreux,.3,1)*.5)/(m.fer+m.argile+.5);
+ if(i.ndvi>.55)s*=.75;if(i.ndwi>0)s*=.7;return Math.round(100*s)}
+function scoreStructures(){let s=Math.min(55,etat.lineaments.length*14);
+ if(etat.imageAnalyse)s+=Math.min(30,etat.imageAnalyse.densiteContours*4);
+ if(etat.aoi)s+=15;return Math.min(100,Math.round(s))}
+function scoreTerrain(){if(!etat.obs.length)return 0;let s=25;
+ s+=Math.min(35,etat.obs.filter(o=>o.miner&&o.miner!=="Aucune visible").length*12);
+ s+=Math.min(20,etat.obs.filter(o=>o.struct).length*7);
+ s+=Math.min(20,etat.obs.filter(o=>o.ech).length*7);return Math.min(100,s)}
+function interpreter(){const si=scoreIndices(),ss=scoreStructures(),st=scoreTerrain();
+ const pi=+$("pIndices").value||0,ps=+$("pStruct").value||0,pt=+$("pTerrain").value||0,total=pi+ps+pt||1;
+ const score=Math.round((si*pi+ss*ps+st*pt)/total);dernierScore=score;
+ etat.cibles.forEach((c,i)=>c.score=Math.max(5,Math.min(98,score-i*6+(c.note.includes("manuellement")?2:0))));
+ etat.cibles.sort((a,b)=>(b.score||0)-(a.score||0));sauver();
+ const niveau=score>=65?"favorable, à vérifier en priorité":score>=45?"modérément favorable, vérification ciblée conseillée":score>=25?"faible à modéré, preuves insuffisantes":"faible avec les données actuelles";
+ const m=MINERAUX[$("mineral").value];
+ $("interpretation").innerHTML=`<div class="grille"><div><div class="score">${score}/100</div>
+ <p><b>Favorabilité indicative pour ${$("mineral").value} : ${niveau}.</b></p></div>
+ <div><p>Indices d'altération</p><div class="jauge"><i style="width:${si}%"></i></div><p>${si}/100</p>
+ <p>Structures et linéaments</p><div class="jauge"><i style="width:${ss}%"></i></div><p>${ss}/100</p>
+ <p>Preuves de terrain</p><div class="jauge"><i style="width:${st}%"></i></div><p>${st}/100</p></div></div>
+ <h3>Interprétation</h3><p>${m.contexte} Le score combine les indices spectraux saisis, ${etat.lineaments.length} linéament(s) validé(s) par le géologue${etat.imageAnalyse?", une densité de contours candidats de "+etat.imageAnalyse.densiteContours+" % orientés surtout "+etat.imageAnalyse.orientationDominante:""} et ${etat.obs.length} observation(s) de terrain.</p>
+ <h3>Prochaines actions recommandées</h3><ol>
+ <li>${m.verif}</li><li>Visiter les cibles classées dans l'ordre, en commençant par la mieux notée, avec GéoTerrain.</li>
+ <li>Échantillonner systématiquement les altérations et veines, avec codes et photos d'étiquettes.</li>
+ <li>Recalculer les indices sur une image Sentinel-2 de saison sèche via le script Google Earth Engine exporté.</li>
+ <li>Ne décider de travaux coûteux qu'après géochimie et vérification structurale.</li></ol>
+ <p class="alerte">Score indicatif de démonstration, fondé sur des pondérations transparentes et des seuils à calibrer. Il ne prouve pas la présence de ${$("mineral").value}.</p>`;
+ afficherRapport();return score}
+function afficher(){ $("nObs").textContent=etat.obs.length;$("nLin").textContent=etat.lineaments.length;
+ $("nCibles").textContent=etat.cibles.length;$("scoreGlobal").textContent=dernierScore??"—";
+ $("listeObs").innerHTML=etat.obs.length?etat.obs.map(o=>`<div class="obs"><b>${o.id} — ${o.litho}</b>
+ <small>${new Date(o.date).toLocaleString("fr-FR")} · ${o.lat}, ${o.lon}${o.prec?" · ±"+o.prec+" m":""}</small>
+ <small>Altération : ${o.alter} · Minéralisation : ${o.miner||"—"}${o.ech?" · Échantillon "+o.codeEch:""}</small>
+ ${o.struct?`<small>${o.struct} : direction ${o.direction||"—"}°, pendage ${o.pendage||"—"}°</small>`:""}
+ ${o.desc?`<div>${String(o.desc).replace(/</g,"&lt;")}</div>`:""}${o.photo?`<img src="${o.photo}">`:""}
+ <button class="rouge" onclick="supprimerObs('${o.id}')">Supprimer</button></div>`).join("")
+ :'<p class="note">Aucune observation. Chargez la démonstration ou enregistrez un affleurement.</p>';
+ $("tableCibles").innerHTML=etat.cibles.length?`<table><tr><th>Rang</th><th>Cible</th><th>Coordonnées</th><th>Score</th><th>Note</th></tr>
+ ${etat.cibles.map((c,i)=>`<tr><td>${i+1}</td><td><b>${c.id}</b></td><td>${c.lat}, ${c.lon}</td><td>${c.score??"à calculer"}</td><td>${c.note}</td></tr>`).join("")}</table>`
+ :'<p class="note">Aucune cible. Placez-en sur la carte satellite ou chargez la démonstration.</p>';
+ dessinerCarte()}
+function demoComplete(){etat.projet="Démonstration fictive — Sud-Kivu";$("projet").value=etat.projet;
+ etat.obs=[[-2.505,28.852,"Schiste","Oxydes de fer","Pyrite","Plan de foliation",55,60],
+ [-2.518,28.868,"Quartzite","Silicification","Quartz aurifère suspecté","Filon",70,75],
+ [-2.532,28.845,"Granite","Faible","Aucune visible","Diaclase",120,80]].map((b,i)=>({id:"DEMO-00"+(i+1),
+ date:new Date().toISOString(),projet:etat.projet,lat:b[0],lon:b[1],prec:"8",alt:"",litho:b[2],alter:b[3],miner:b[4],
+ ech:i<2?"Roche":"",codeEch:i<2?"ECH-DEMO-"+(i+1):"",struct:b[5],direction:b[6],pendage:b[7],
+ desc:"Observation fictive de démonstration.",photo:""}));
+ etat.aoi=[[-2.545,28.825],[-2.49,28.895]];
+ etat.lineaments=[{id:"LIN-01",points:[[-2.54,28.83],[-2.52,28.855],[-2.5,28.88]],source:"Démonstration fictive"},
+ {id:"LIN-02",points:[[-2.535,28.885],[-2.518,28.868],[-2.5,28.85]],source:"Démonstration fictive"}];
+ etat.cibles=[{id:"CIB-01",lat:-2.518,lon:28.868,score:null,note:"Intersection de linéaments (fictif)"},
+ {id:"CIB-02",lat:-2.505,lon:28.852,score:null,note:"Altération et pyrite (fictif)"},
+ {id:"CIB-03",lat:-2.532,lon:28.845,score:null,note:"Contact granitique (fictif)"}];
+ calculerIndices();sauver();interpreter();alert("Démonstration fictive chargée. Ouvrez la carte satellite puis l’interprétation.")}
+function telecharger(nom,contenu,type){const a=document.createElement("a");
+ a.href=URL.createObjectURL(new Blob([contenu],{type}));a.download=nom;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+function exporterCsv(){const cols=["id","date","projet","mineral","lat","lon","prec","alt","litho","alter","miner","ech","codeEch","struct","direction","pendage","desc"];
+ telecharger("geoexploration_observations.csv","\ufeff"+[cols.join(";")].concat(etat.obs.map(o=>cols.map(c=>'"'+String(o[c]??"").replace(/"/g,'""')+'"').join(";"))).join("\n"),"text/csv")}
+function exporterGeojson(){const f=[];
+ etat.obs.forEach(o=>f.push({type:"Feature",geometry:{type:"Point",coordinates:[o.lon,o.lat]},properties:{type:"observation",...o,photo:undefined}}));
+ etat.lineaments.forEach(l=>f.push({type:"Feature",geometry:{type:"LineString",coordinates:l.points.map(p=>[p[1],p[0]])},properties:{type:"lineament",id:l.id,source:l.source}}));
+ etat.cibles.forEach(c=>f.push({type:"Feature",geometry:{type:"Point",coordinates:[c.lon,c.lat]},properties:{type:"cible",...c}}));
+ if(etat.aoi){const[a,b]=etat.aoi;f.push({type:"Feature",geometry:{type:"Polygon",coordinates:[[[a[1],a[0]],[b[1],a[0]],[b[1],b[0]],[a[1],b[0]],[a[1],a[0]]]]},properties:{type:"zone_interet"}})}
+ telecharger("geoexploration.geojson",JSON.stringify({type:"FeatureCollection",features:f},null,2),"application/geo+json")}
+function exporterSauvegarde(){telecharger("geoexploration_sauvegarde.json",JSON.stringify(etat,null,2),"application/json")}
+function exporterCanvas(){$("canvasImage").toBlob(b=>{const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="contours_lineaments_candidats.png";a.click()})}
+function importer(ev){const f=ev.target.files[0];if(!f)return;f.text().then(t=>{const d=JSON.parse(t);
+ if(!Array.isArray(d.obs))throw 0;etat=d;etat.lineaments=etat.lineaments||[];etat.cibles=etat.cibles||[];
+ $("projet").value=etat.projet||"";$("mineral").value=etat.mineral||"Or";sauver();alert("Sauvegarde restaurée.")}).catch(()=>alert("Fichier non reconnu."))}
+function genererGee(){const c=etat.aoi?[(etat.aoi[0][1]+etat.aoi[1][1])/2,(etat.aoi[0][0]+etat.aoi[1][0])/2]:[28.86,-2.51];
+ const code=`// GéoExploration RDC — indices Sentinel-2 dans Google Earth Engine
+// Collez ce script dans code.earthengine.google.com, ajustez la zone et les dates.
+var zone = ee.Geometry.Point([${c[0].toFixed(5)}, ${c[1].toFixed(5)}]).buffer(15000);
+var image = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED')
+  .filterBounds(zone).filterDate('2025-06-01', '2025-09-30')
+  .filter(ee.Filter.lt('CLOUDY_PIXEL_PERCENTAGE', 20)).median().clip(zone);
+var ndvi = image.normalizedDifference(['B8','B4']).rename('NDVI');
+var ndwi = image.normalizedDifference(['B3','B8']).rename('NDWI');
+var fer = image.select('B4').divide(image.select('B2')).rename('Oxydes_fer_B4_B2');
+var argiles = image.select('B11').divide(image.select('B12')).rename('Argiles_B11_B12');
+var ferreux = image.select('B11').divide(image.select('B8')).rename('Ferreux_B11_B8');
+Map.centerObject(zone, 11);
+Map.addLayer(image, {bands:['B4','B3','B2'], min:0, max:3000}, 'Sentinel-2 couleurs naturelles');
+Map.addLayer(fer, {min:1, max:2, palette:['f7f5ee','cbbd87','9c5a3c']}, 'Oxydes de fer');
+Map.addLayer(argiles, {min:1, max:1.8, palette:['f7f5ee','9db3a4','173d31']}, 'Argiles / hydroxyls');
+Map.addLayer(ndvi, {min:0, max:0.8, palette:['e9e6dd','24584a']}, 'NDVI');
+print('Moyennes sur la zone', ee.Image.cat([ndvi,ndwi,fer,argiles,ferreux])
+  .reduceRegion({reducer: ee.Reducer.mean(), geometry: zone, scale: 20, maxPixels: 1e9}));`;
+ telecharger("geoexploration_sentinel2_gee.js",code,"text/javascript");
+ $("resultatIndices").innerHTML="<p class='ok'>Script Google Earth Engine téléchargé. Collez-le dans code.earthengine.google.com, vérifiez la zone et les dates, puis reportez les moyennes ici.</p>"}
+function afficherRapport(){$("rapport").innerHTML=`<h3>Rapport de démonstration — ${etat.projet||"Projet sans nom"}</h3>
+ <p><b>Minéral recherché :</b> ${$("mineral").value} · <b>Score indicatif :</b> ${dernierScore??"à calculer"}/100 ·
+ <b>Observations :</b> ${etat.obs.length} · <b>Linéaments :</b> ${etat.lineaments.length} · <b>Cibles :</b> ${etat.cibles.length}</p>
+ <p class="note">Rapport généré le ${new Date().toLocaleString("fr-FR")}. Données de démonstration ou saisies par l'utilisateur ; vérification terrain et géochimie requises.</p>`}
+const SQL_BD=`-- GéoExploration RDC : base PostgreSQL Supabase, sécurité par utilisateur
+create extension if not exists pgcrypto;
+create table if not exists public.projets(
+ id uuid primary key default gen_random_uuid(), user_id uuid not null default auth.uid(),
+ nom text not null, mineral text, created_at timestamptz default now());
+create table if not exists public.observations(
+ id uuid primary key default gen_random_uuid(), user_id uuid not null default auth.uid(),
+ projet text, code text, date_obs timestamptz, latitude double precision, longitude double precision,
+ precision_m double precision, altitude_m double precision, lithologie text, alteration text,
+ mineralisation text, echantillon text, code_echantillon text, structure text,
+ direction double precision, pendage double precision, description text, photo_url text,
+ created_at timestamptz default now());
+create table if not exists public.lineaments(
+ id uuid primary key default gen_random_uuid(), user_id uuid not null default auth.uid(),
+ projet text, code text, points jsonb not null, source text, created_at timestamptz default now());
+create table if not exists public.cibles(
+ id uuid primary key default gen_random_uuid(), user_id uuid not null default auth.uid(),
+ projet text, code text, latitude double precision, longitude double precision,
+ score integer, note text, created_at timestamptz default now());
+create table if not exists public.analyses(
+ id uuid primary key default gen_random_uuid(), user_id uuid not null default auth.uid(),
+ projet text, mineral text, indices jsonb, score integer, interpretation text,
+ created_at timestamptz default now());
+alter table public.projets enable row level security;
+alter table public.observations enable row level security;
+alter table public.lineaments enable row level security;
+alter table public.cibles enable row level security;
+alter table public.analyses enable row level security;
+do $$ declare t text; begin
+ foreach t in array array['projets','observations','lineaments','cibles','analyses'] loop
+  execute format('drop policy if exists "mes donnees" on public.%I',t);
+  execute format('create policy "mes donnees" on public.%I for all using (auth.uid()=user_id) with check (auth.uid()=user_id)',t);
+ end loop; end $$;`;
+$("sqlBd").textContent=SQL_BD;
+function copierSql(){navigator.clipboard.writeText(SQL_BD).then(()=>alert("Script SQL copié. Collez-le dans Supabase → SQL Editor."))
+ .catch(()=>alert("Copie automatique refusée : sélectionnez le script affiché et copiez-le."))}
+function connecterSupabase(){const url=$("sbUrl").value.trim(),key=$("sbKey").value.trim();
+ if(!url||!key){$("etatBd").textContent="Collez d'abord l'URL Supabase et la clé publique anon.";return}
+ if(typeof supabase==="undefined"){$("etatBd").textContent="Bibliothèque Supabase non chargée : connexion internet requise.";return}
+ sb=supabase.createClient(url,key);localStorage.setItem("geoexploration_sb",JSON.stringify({url,key}));
+ $("etatBd").textContent="Base connectée. Créez votre compte ou connectez-vous."}
+async function inscrire(){if(!sb)connecterSupabase();if(!sb)return;
+ const{error}=await sb.auth.signUp({email:$("sbEmail").value,password:$("sbPass").value});
+ $("etatBd").textContent=error?"Inscription : "+error.message:"Compte créé. Vérifiez votre courriel si Supabase demande une confirmation, puis connectez-vous."}
+async function connexion(){if(!sb)connecterSupabase();if(!sb)return;
+ const{data,error}=await sb.auth.signInWithPassword({email:$("sbEmail").value,password:$("sbPass").value});
+ $("etatBd").textContent=error?"Connexion : "+error.message:"Connecté : "+data.user.email}
+async function deconnexion(){if(sb)await sb.auth.signOut();$("etatBd").textContent="Déconnecté. Mode local actif."}
+async function synchroniser(){if(!sb){$("etatBd").textContent="Connectez d'abord la base et votre compte.";return}
+ const{data:{user}}=await sb.auth.getUser();if(!user){$("etatBd").textContent="Connectez-vous avant de synchroniser.";return}
+ const obs=etat.obs.map(o=>({user_id:user.id,projet:etat.projet,code:o.id,date_obs:o.date,latitude:o.lat,longitude:o.lon,
+  precision_m:parseFloat(o.prec)||null,altitude_m:parseFloat(o.alt)||null,lithologie:o.litho,alteration:o.alter,
+  mineralisation:o.miner,echantillon:o.ech,code_echantillon:o.codeEch,structure:o.struct,
+  direction:parseFloat(o.direction)||null,pendage:parseFloat(o.pendage)||null,description:o.desc}));
+ const lin=etat.lineaments.map(l=>({user_id:user.id,projet:etat.projet,code:l.id,points:l.points,source:l.source}));
+ const cib=etat.cibles.map(c=>({user_id:user.id,projet:etat.projet,code:c.id,latitude:c.lat,longitude:c.lon,score:c.score,note:c.note}));
+ for(const[t,rows]of[["observations",obs],["lineaments",lin],["cibles",cib]]){
+  if(!rows.length)continue;const{error}=await sb.from(t).insert(rows);
+  if(error){$("etatBd").textContent="Synchronisation "+t+" : "+error.message;return}}
+ const{error}=await sb.from("analyses").insert({user_id:user.id,projet:etat.projet,mineral:$("mineral").value,
+  indices:etat.indices,score:dernierScore,interpretation:"Score indicatif GéoExploration v0.2"});
+ $("etatBd").textContent=error?"Analyses : "+error.message:"Synchronisation terminée vers la base de données."}
+async function recuperer(){if(!sb){$("etatBd").textContent="Connectez d'abord la base et votre compte.";return}
+ const{data,error}=await sb.from("observations").select("*").order("created_at",{ascending:false});
+ if(error){$("etatBd").textContent="Récupération : "+error.message;return}
+ etat.obs=data.map(o=>({id:o.code||o.id,date:o.date_obs||o.created_at,projet:o.projet,lat:o.latitude,lon:o.longitude,
+  prec:o.precision_m||"",alt:o.altitude_m||"",litho:o.lithologie,alter:o.alteration,miner:o.mineralisation,
+  ech:o.echantillon||"",codeEch:o.code_echantillon||"",struct:o.structure||"",direction:o.direction||"",
+  pendage:o.pendage||"",desc:o.description||"",photo:""}));sauver();
+ $("etatBd").textContent=data.length+" observation(s) récupérée(s) depuis la base."}
+(function(){const s=JSON.parse(localStorage.getItem("geoexploration_sb")||"null");
+ if(s){$("sbUrl").value=s.url;$("sbKey").value=s.key}})();
+initMineraux();afficher();afficherRapport();
+</script></body></html>
